@@ -1,5 +1,10 @@
 const fs = require('fs');
 
+if (process.env.CI) {
+    console.log('Skipping version increment in CI environment');
+    process.exit(0);
+}
+
 let pkg = JSON.parse(fs.readFileSync('package.json', 'utf8'));
 if (pkg.version === '0.0.0') {
     pkg.version = '1.0.0';
