@@ -62,9 +62,19 @@ export class GNSSMappingApp {
                 this.rotatingType = null;
                 this.rotatingItem = null;
                 this.rotatingStartAngle = 0;
+                this.rotatingStartRotation = 0;
                 this.rotatingLineOriginalLatLngs = null;
                 this.rotatingCenter = null;
                 this.rotatingCenterPx = null;
+
+                this.isScalingCustomLine = false;
+                this.scalingLineId = null;
+                this.scalingCorner = null;
+                this.scalingStartMouse = null;
+                this.scalingCenter = null;
+                this.scalingCenterPx = null;
+                this.scalingOriginalLatLngs = null;
+                this.scalingOriginalBaseLatLngs = null;
 
                 this.hoveredPoint = null; // 吸着対象ポイント
                 this.hoverHighlightMarker = null;
@@ -178,6 +188,7 @@ export class GNSSMappingApp {
                 
                 this.map.on('dragstart', () => { this.isMapDragging = true; });
                 this.map.on('dragend', () => { setTimeout(() => { this.isMapDragging = false; }, 100); });
+                this.map.on('zoomend', () => { if (this.state.selectedItem) this._updateCustomItemsDrawings(); });
 
                 // 右クリックドラッグによる画面移動
                 const mapContainer = this.map.getContainer();
@@ -212,8 +223,11 @@ export class GNSSMappingApp {
                         } else if (type === 'line') {
                             this.rotatingItem = this.state.customLines.find(l => l.id === id);
                             if (this.rotatingItem) {
+                                if (!this.rotatingItem.baseLatLngs) {
+                                    this.rotatingItem.baseLatLngs = JSON.parse(JSON.stringify(this.rotatingItem.latlngs));
+                                }
                                 let minLat = Infinity, maxLat = -Infinity, minLng = Infinity, maxLng = -Infinity;
-                                this.rotatingItem.latlngs.forEach(ll => {
+                                this.rotatingItem.baseLatLngs.forEach(ll => {
                                     if (ll[0] < minLat) minLat = ll[0];
                                     if (ll[0] > maxLat) maxLat = ll[0];
                                     if (ll[1] < minLng) minLng = ll[1];
@@ -225,12 +239,43 @@ export class GNSSMappingApp {
                                 
                                 const centerLatLng = L.latLng(centerLat, centerLng);
                                 this.rotatingCenterPx = this.map.latLngToContainerPoint(centerLatLng);
-                                this.rotatingLineOriginalLatLngs = JSON.parse(JSON.stringify(this.rotatingItem.latlngs));
-                                
-                                const rect = mapContainer.getBoundingClientRect();
-                                const mousePx = { x: e.clientX - rect.left, y: e.clientY - rect.top };
-                                this.rotatingStartAngle = Math.atan2(mousePx.y - this.rotatingCenterPx.y, mousePx.x - this.rotatingCenterPx.x) * 180 / Math.PI + 90;
                             }
+                        }
+                    } else if (e.target.classList.contains('scale-handle')) {
+                        // 拡縮ハンドルのドラッグ処理
+                        e.stopPropagation();
+                        e.preventDefault();
+
+                        const id = e.target.getAttribute('data-id');
+                        const corner = e.target.getAttribute('data-corner');
+                        const item = this.state.customLines.find(l => l.id === id);
+                        if (item) {
+                            this.isScalingCustomLine = true;
+                            this.scalingLineId = id;
+                            this.scalingCorner = corner;
+                            this.hasPointMoved = false;
+                            this.map.dragging.disable();
+
+                            if (!item.baseLatLngs) {
+                                item.baseLatLngs = JSON.parse(JSON.stringify(item.latlngs));
+                            }
+                            this.scalingOriginalBaseLatLngs = JSON.parse(JSON.stringify(item.baseLatLngs));
+                            this.scalingOriginalLatLngs = JSON.parse(JSON.stringify(item.latlngs));
+
+                            let minLat = Infinity, maxLat = -Infinity, minLng = Infinity, maxLng = -Infinity;
+                            item.baseLatLngs.forEach(ll => {
+                                if (ll[0] < minLat) minLat = ll[0];
+                                if (ll[0] > maxLat) maxLat = ll[0];
+                                if (ll[1] < minLng) minLng = ll[1];
+                                if (ll[1] > maxLng) maxLng = ll[1];
+                            });
+                            const centerLat = (minLat + maxLat) / 2;
+                            const centerLng = (minLng + maxLng) / 2;
+                            this.scalingCenter = { lat: centerLat, lng: centerLng };
+                            const cPoint = this.map.latLngToContainerPoint(L.latLng(centerLat, centerLng));
+                            const rect = mapContainer.getBoundingClientRect();
+                            this.scalingCenterPx = { x: cPoint.x + rect.left, y: cPoint.y + rect.top };
+                            this.scalingStartMouse = { x: e.clientX, y: e.clientY };
                         }
                     }
                 });
@@ -261,19 +306,68 @@ export class GNSSMappingApp {
                             this.updateEditPanel();
                             this._updateCustomItemsDrawings();
                         } else if (this.rotatingType === 'line') {
-                            const angleDiff = angle - this.rotatingStartAngle;
-                            this.rotatingItem.tempRotation = angleDiff;
-                            this.rotatingItem.latlngs = this.rotatingLineOriginalLatLngs.map(ll => {
-                                return GeoUtils.rotatePoint(ll[0], ll[1], this.rotatingCenter.lat, this.rotatingCenter.lng, angleDiff);
+                            const rotVal = Math.round(angle) % 360;
+                            this.rotatingItem.rotation = rotVal;
+                            this.rotatingItem.latlngs = this.rotatingItem.baseLatLngs.map(ll => {
+                                return GeoUtils.rotatePoint(ll[0], ll[1], this.rotatingCenter.lat, this.rotatingCenter.lng, rotVal);
                             });
                             if (this.els.editLineRotation) {
-                                let rotVal = Math.round(angleDiff) % 360;
-                                if (rotVal < 0) rotVal += 360;
                                 this.els.editLineRotation.value = rotVal;
                                 this.els.editLineRotationVal.textContent = rotVal;
                             }
                             this._updateCustomItemsDrawings();
                         }
+                        return;
+                    }
+
+                    if (this.isScalingCustomLine && this.scalingLineId) {
+                        const item = this.state.customLines.find(l => l.id === this.scalingLineId);
+                        if (item && this.scalingOriginalBaseLatLngs && this.scalingCenter && this.scalingCenterPx && this.scalingStartMouse) {
+                            const dx = e.clientX - this.scalingStartMouse.x;
+                            const dy = e.clientY - this.scalingStartMouse.y;
+                            if (Math.abs(dx) > 2 || Math.abs(dy) > 2) {
+                                this.hasPointMoved = true;
+                            }
+                            if (this.hasPointMoved) {
+                                const cPx = this.scalingCenterPx.x;
+                                const cPy = this.scalingCenterPx.y;
+                                const rotRad = (item.rotation || 0) * Math.PI / 180;
+                                const cos = Math.cos(-rotRad);
+                                const sin = Math.sin(-rotRad);
+
+                                const curDx = e.clientX - cPx;
+                                const curDy = e.clientY - cPy;
+                                const curLocalX = curDx * cos - curDy * sin;
+                                const curLocalY = curDx * sin + curDy * cos;
+
+                                const startDx = this.scalingStartMouse.x - cPx;
+                                const startDy = this.scalingStartMouse.y - cPy;
+                                const startLocalX = startDx * cos - startDy * sin;
+                                const startLocalY = startDx * sin + startDy * cos;
+
+                                let scaleX = Math.abs(startLocalX) > 2 ? Math.abs(curLocalX / startLocalX) : 1;
+                                let scaleY = Math.abs(startLocalY) > 2 ? Math.abs(curLocalY / startLocalY) : 1;
+
+                                if (e.shiftKey) {
+                                    const s = Math.max(scaleX, scaleY);
+                                    scaleX = s;
+                                    scaleY = s;
+                                }
+
+                                const cLat = this.scalingCenter.lat;
+                                const cLng = this.scalingCenter.lng;
+                                item.baseLatLngs = this.scalingOriginalBaseLatLngs.map(ll => [
+                                    cLat + (ll[0] - cLat) * scaleY,
+                                    cLng + (ll[1] - cLng) * scaleX
+                                ]);
+                                const rot = item.rotation || 0;
+                                item.latlngs = item.baseLatLngs.map(ll => {
+                                    return GeoUtils.rotatePoint(ll[0], ll[1], cLat, cLng, rot);
+                                });
+                                this._updateCustomItemsDrawings();
+                            }
+                        }
+                        return;
                     }
                 });
 
@@ -286,16 +380,18 @@ export class GNSSMappingApp {
 
                     if (this.isRotating) {
                         this.isRotating = false;
-                        if (this.rotatingType === 'line' && this.rotatingItem) {
-                            this.rotatingItem.tempRotation = 0;
-                            if (this.els.editLineRotation) {
-                                this.els.editLineRotation.value = 0;
-                                this.els.editLineRotationVal.textContent = 0;
-                            }
-                        }
                         this.rotatingItem = null;
                         this.map.dragging.enable();
                         this.saveState();
+                        this._updateCustomItemsDrawings();
+                    }
+
+                    if (this.isScalingCustomLine) {
+                        this.isScalingCustomLine = false;
+                        this.scalingLineId = null;
+                        this.map.dragging.enable();
+                        if (this.hasPointMoved) this.saveState();
+                        setTimeout(() => { this.hasPointMoved = false; }, 50);
                         this._updateCustomItemsDrawings();
                     }
                 });
@@ -532,9 +628,11 @@ export class GNSSMappingApp {
                 this.els.editLineRotation.addEventListener('mousedown', () => {
                     const item = this.getSelectedItemData();
                     if (item && this.state.selectedItem.type === 'line') {
-                        this.rotatingLineOriginalLatLngs = JSON.parse(JSON.stringify(item.latlngs));
+                        if (!item.baseLatLngs) {
+                            item.baseLatLngs = JSON.parse(JSON.stringify(item.latlngs));
+                        }
                         let minLat = Infinity, maxLat = -Infinity, minLng = Infinity, maxLng = -Infinity;
-                        item.latlngs.forEach(ll => {
+                        item.baseLatLngs.forEach(ll => {
                             if (ll[0] < minLat) minLat = ll[0];
                             if (ll[0] > maxLat) maxLat = ll[0];
                             if (ll[1] < minLng) minLng = ll[1];
@@ -546,10 +644,24 @@ export class GNSSMappingApp {
 
                 this.els.editLineRotation.addEventListener('input', (e) => {
                     const item = this.getSelectedItemData();
-                    if (item && this.state.selectedItem.type === 'line' && this.rotatingLineOriginalLatLngs && this.rotatingLineCenter) {
+                    if (item && this.state.selectedItem.type === 'line') {
+                        if (!item.baseLatLngs) {
+                            item.baseLatLngs = JSON.parse(JSON.stringify(item.latlngs));
+                        }
+                        if (!this.rotatingLineCenter) {
+                            let minLat = Infinity, maxLat = -Infinity, minLng = Infinity, maxLng = -Infinity;
+                            item.baseLatLngs.forEach(ll => {
+                                if (ll[0] < minLat) minLat = ll[0];
+                                if (ll[0] > maxLat) maxLat = ll[0];
+                                if (ll[1] < minLng) minLng = ll[1];
+                                if (ll[1] > maxLng) maxLng = ll[1];
+                            });
+                            this.rotatingLineCenter = { lat: (minLat + maxLat) / 2, lng: (minLng + maxLng) / 2 };
+                        }
                         const angle = parseInt(e.target.value);
+                        item.rotation = angle;
                         this.els.editLineRotationVal.textContent = angle;
-                        item.latlngs = this.rotatingLineOriginalLatLngs.map(ll => {
+                        item.latlngs = item.baseLatLngs.map(ll => {
                             return GeoUtils.rotatePoint(ll[0], ll[1], this.rotatingLineCenter.lat, this.rotatingLineCenter.lng, angle);
                         });
                         this._updateCustomItemsDrawings();
@@ -557,8 +669,6 @@ export class GNSSMappingApp {
                 });
 
                 this.els.editLineRotation.addEventListener('change', () => {
-                    this.els.editLineRotation.value = 0;
-                    this.els.editLineRotationVal.textContent = 0;
                     this.saveState();
                 });
 
@@ -796,6 +906,9 @@ export class GNSSMappingApp {
                         const dLat = e.latlng.lat - this.dragLineStartLatLng.lat;
                         const dLng = e.latlng.lng - this.dragLineStartLatLng.lng;
                         item.latlngs = this.dragLineOriginalLatLngs.map(ll => [ll[0] + dLat, ll[1] + dLng]);
+                        if (this.dragLineOriginalBaseLatLngs) {
+                            item.baseLatLngs = this.dragLineOriginalBaseLatLngs.map(ll => [ll[0] + dLat, ll[1] + dLng]);
+                        }
                         this.hasPointMoved = true;
                         this._updateCustomItemsDrawings();
                     }
@@ -920,8 +1033,9 @@ export class GNSSMappingApp {
                     this.els.editLineColor.value = item.color || '#333333';
                     this.els.editLineStyle.value = item.dashArray || '';
                     
-                    this.els.editLineRotation.value = 0;
-                    this.els.editLineRotationVal.textContent = 0;
+                    const rot = item.rotation || 0;
+                    this.els.editLineRotation.value = rot;
+                    this.els.editLineRotationVal.textContent = rot;
                 }
             }
 
@@ -1005,7 +1119,10 @@ export class GNSSMappingApp {
             addCustomLine(latlngs) {
                 const id = 'cline_' + Date.now() + Math.floor(Math.random() * 1000);
                 this.state.customLines.push({ 
-                    id, latlngs, 
+                    id, 
+                    latlngs: JSON.parse(JSON.stringify(latlngs)), 
+                    baseLatLngs: JSON.parse(JSON.stringify(latlngs)),
+                    rotation: 0,
                     weight: this.defaultLineWeight, 
                     color: this.defaultLineColor,
                     dashArray: this.defaultLineStyle
@@ -1216,13 +1333,11 @@ export class GNSSMappingApp {
                     }).addTo(this.layers.customLines);
                     
                     if (isSelected) {
-                        L.polyline(lineData.latlngs, { color: '#3b82f6', weight: weight + 8, opacity: 0.4, interactive: false }).addTo(this.layers.customLines);
-                        lineData.latlngs.forEach(latlng => {
-                            L.circleMarker(latlng, { radius: 4, fillColor: '#ffffff', color: '#3b82f6', weight: 2, fillOpacity: 1, interactive: false }).addTo(this.layers.customLines);
-                        });
-
+                        if (!lineData.baseLatLngs) {
+                            lineData.baseLatLngs = JSON.parse(JSON.stringify(lineData.latlngs));
+                        }
                         let minLat = Infinity, maxLat = -Infinity, minLng = Infinity, maxLng = -Infinity;
-                        lineData.latlngs.forEach(ll => {
+                        lineData.baseLatLngs.forEach(ll => {
                             if (ll[0] < minLat) minLat = ll[0];
                             if (ll[0] > maxLat) maxLat = ll[0];
                             if (ll[1] < minLng) minLng = ll[1];
@@ -1230,17 +1345,59 @@ export class GNSSMappingApp {
                         });
                         const centerLat = (minLat + maxLat) / 2;
                         const centerLng = (minLng + maxLng) / 2;
-                        const rot = lineData.tempRotation || 0;
+                        const rot = lineData.rotation || 0;
 
-                        const lineHandleHtml = `
-                        <div style="position:absolute; left:0; top:0; transform: translate(-50%, -50%) rotate(${rot}deg); pointer-events: none;">
-                            <div class="rotation-handle-wrapper" style="top: 0; left: 50%; transform: translateX(-50%);">
-                                <div class="rotation-line" style="bottom: 0px; height: 30px;"></div>
-                                <div class="rotation-handle" data-id="${lineData.id}" data-type="line" style="bottom: 30px;"></div>
-                            </div>
-                        </div>`;
-                        const handleIcon = L.divIcon({ className: 'custom-line-rotator', html: lineHandleHtml, iconSize: [0,0] });
-                        L.marker([centerLat, centerLng], { icon: handleIcon, interactive: true }).addTo(this.layers.customLines);
+                        const tl = GeoUtils.rotatePoint(maxLat, minLng, centerLat, centerLng, rot);
+                        const tr = GeoUtils.rotatePoint(maxLat, maxLng, centerLat, centerLng, rot);
+                        const br = GeoUtils.rotatePoint(minLat, maxLng, centerLat, centerLng, rot);
+                        const bl = GeoUtils.rotatePoint(minLat, minLng, centerLat, centerLng, rot);
+
+                        // 四角い点線の枠
+                        L.polyline([tl, tr, br, bl, tl], {
+                            color: '#3b82f6',
+                            weight: 1.5,
+                            dashArray: '5, 5',
+                            opacity: 0.8,
+                            interactive: false
+                        }).addTo(this.layers.customLines);
+
+                        // 上辺中央と回転ドングル（20px上）の座標計算
+                        const topEdgeLatLng = GeoUtils.rotatePoint(maxLat, centerLng, centerLat, centerLng, rot);
+                        const cPt = this.map.project(L.latLng(centerLat, centerLng));
+                        const cPtOffset = this.map.unproject(cPt.add([0, -20]));
+                        const latOffset = Math.abs(cPtOffset.lat - centerLat);
+                        const topHandleLatLng = GeoUtils.rotatePoint(maxLat + latOffset, centerLng, centerLat, centerLng, rot);
+
+                        // 枠からドングルへの線
+                        L.polyline([topEdgeLatLng, topHandleLatLng], {
+                            color: '#3b82f6',
+                            weight: 2,
+                            interactive: false
+                        }).addTo(this.layers.customLines);
+
+                        // 回転ドングル
+                        const handleIcon = L.divIcon({
+                            className: 'custom-line-rotator',
+                            html: `<div class="rotation-handle" data-id="${lineData.id}" data-type="line" style="position:relative; left:0; top:0; width:12px; height:12px; background:#fff; border:2px solid #3b82f6; border-radius:50%; cursor:grab; margin:-6px 0 0 -6px; pointer-events:auto;"></div>`,
+                            iconSize: [0, 0]
+                        });
+                        L.marker(topHandleLatLng, { icon: handleIcon, interactive: true, zIndexOffset: 1000 }).addTo(this.layers.customLines);
+
+                        // 四隅の拡縮ハンドル
+                        const corners = [
+                            { pos: tl, id: 'tl' },
+                            { pos: tr, id: 'tr' },
+                            { pos: br, id: 'br' },
+                            { pos: bl, id: 'bl' }
+                        ];
+                        corners.forEach(c => {
+                            const scaleIcon = L.divIcon({
+                                className: 'custom-line-scaler',
+                                html: `<div class="scale-handle" data-id="${lineData.id}" data-corner="${c.id}" style="width:8px; height:8px; background:#fff; border:1px solid #000; margin:-4px 0 0 -4px; cursor:crosshair; pointer-events:auto;"></div>`,
+                                iconSize: [0, 0]
+                            });
+                            L.marker(c.pos, { icon: scaleIcon, interactive: true, zIndexOffset: 1000 }).addTo(this.layers.customLines);
+                        });
                     }
 
                     line.on('mousedown', (e) => {
@@ -1250,6 +1407,10 @@ export class GNSSMappingApp {
                             this.dragLineId = lineData.id;
                             this.dragLineStartLatLng = e.latlng;
                             this.dragLineOriginalLatLngs = JSON.parse(JSON.stringify(lineData.latlngs));
+                            if (!lineData.baseLatLngs) {
+                                lineData.baseLatLngs = JSON.parse(JSON.stringify(lineData.latlngs));
+                            }
+                            this.dragLineOriginalBaseLatLngs = JSON.parse(JSON.stringify(lineData.baseLatLngs));
                             this.map.dragging.disable();
                         }
                     });

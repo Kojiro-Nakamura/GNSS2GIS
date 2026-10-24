@@ -216,7 +216,8 @@ tr:hover td { background: var(--bg-color); }
 }
 .rotation-handle:hover { transform: scale(1.2); }
 .rotation-handle:active { cursor: grabbing; transform: scale(1.1); }
-.custom-line-rotator { overflow: visible !important; pointer-events: none; }
+.custom-line-rotator, .custom-line-scaler { overflow: visible !important; pointer-events: none; }
+.scale-handle:hover { transform: scale(1.3); }
 
 #areaResults { padding: 8px 16px; background: #fff; border-top: 1px solid var(--border-color); max-height: 200px; overflow-y: auto; }
 .area-item { display: flex; justify-content: space-between; padding: 6px 12px; margin-bottom: 4px; background: #f0fdf4; border: 1px solid #bbf7d0; border-radius: var(--radius-md); font-size: 0.75rem; color: #166534; font-weight: 500; }
