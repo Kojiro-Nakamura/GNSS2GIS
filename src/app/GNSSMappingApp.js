@@ -93,6 +93,8 @@ export class GNSSMappingApp {
             initDOM() {
                 const get = id => document.getElementById(id);
                 this.els = {
+                    sidebar: get('sidebar'),
+                    btnToggleSidebar: get('btnToggleSidebar'),
                     btnSaveJson: get('btnSaveJson'),
                     btnLoadJson: get('btnLoadJson'), btnSurvey: get('btnSurvey'),
                     btnUndo: get('btnUndo'), btnRedo: get('btnRedo'),
@@ -495,6 +497,13 @@ export class GNSSMappingApp {
             }
 
             _setupToolbarEvents() {
+                if (this.els.btnToggleSidebar && this.els.sidebar) {
+                    this.els.btnToggleSidebar.addEventListener('click', () => {
+                        const isCollapsed = this.els.sidebar.classList.toggle('collapsed');
+                        this.els.btnToggleSidebar.classList.toggle('is-collapsed', isCollapsed);
+                        setTimeout(() => { if (this.map) this.map.invalidateSize(); }, 260);
+                    });
+                }
                 this.els.btnUndo.addEventListener('click', () => this.undo());
                 this.els.btnRedo.addEventListener('click', () => this.redo());
                 this.els.modeSelect.addEventListener('click', () => this.setMode(APP_CONFIG.MODES.SELECT));
@@ -556,6 +565,25 @@ export class GNSSMappingApp {
                         this.pendingTextAction = null;
                     }
                     this._closeModal(this.els.addTextModal);
+                });
+
+                [
+                    document.getElementById('confirmModal'),
+                    this.els.attrPasteModal,
+                    this.els.surveyPasteModal,
+                    this.els.loadPreviewModal,
+                    this.els.exportJsonModal,
+                    this.els.exportGeoJsonModal,
+                    this.els.addTextModal
+                ].forEach(modal => {
+                    if (!modal) return;
+                    modal.addEventListener('click', (e) => {
+                        if (e.target === modal) {
+                            this._closeModal(modal);
+                            if (modal === this.els.loadPreviewModal) this.pendingLoadData = null;
+                            if (modal === this.els.addTextModal) this.pendingTextAction = null;
+                        }
+                    });
                 });
             }
 
@@ -730,15 +758,15 @@ export class GNSSMappingApp {
 
                 this.els.modeInstructions.style.display = 'block';
                 if (mode === APP_CONFIG.MODES.SELECT) {
-                    this.els.modeInstructions.innerHTML = "👆 <b>選択・編集モード</b>: 文字や線をクリックで選択・移動・編集できます。";
+                    this.els.modeInstructions.innerHTML = '<span class="mode-pill-label">選択・編集</span> 文字や線をクリックで選択・移動・編集';
                 } else if (mode === APP_CONFIG.MODES.ADD) {
-                    this.els.modeInstructions.innerHTML = "📍 <b>測点モード</b>: 地図クリックで追加、ドラッグで移動、右クリックで削除します。";
+                    this.els.modeInstructions.innerHTML = '<span class="mode-pill-label">測点</span> 地図クリックで追加・ドラッグで移動・右クリックで削除';
                 } else if (mode === APP_CONFIG.MODES.LINE) {
-                    this.els.modeInstructions.innerHTML = "🔗 <b>測線モード</b>: ポイントを順にクリックして結線します。線上の右クリックで線を削除できます。";
+                    this.els.modeInstructions.innerHTML = '<span class="mode-pill-label">測線</span> ポイントを順にクリックして結線・線上で右クリック削除';
                 } else if (mode === APP_CONFIG.MODES.DRAW_LINE) {
-                    this.els.modeInstructions.innerHTML = "〰️ <b>自由線モード</b>: 地図上をクリックして連続線を引きます。線上の右クリックで線を削除できます。";
+                    this.els.modeInstructions.innerHTML = '<span class="mode-pill-label">自由線</span> 地図クリックで連続線を描画・ダブルクリックで完了';
                 } else if (mode === APP_CONFIG.MODES.ADD_TEXT) {
-                    this.els.modeInstructions.innerHTML = "🔤 <b>文字モード</b>: 地図クリックで追加、ドラッグで移動、ダブルクリックで編集します。";
+                    this.els.modeInstructions.innerHTML = '<span class="mode-pill-label">文字</span> 地図クリックで追加・ドラッグで移動・ダブルクリックで編集';
                 }
 
                 this.updateMapDrawings();
@@ -748,13 +776,15 @@ export class GNSSMappingApp {
                 this.state.isMapView = !this.state.isMapView;
                 const mapEl = this.map.getContainer();
                 if (this.state.isMapView) {
-                    this.els.btnViewToggle.innerHTML = '✏️ 図面ビュー';
+                    this.els.btnViewToggle.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/><path d="M9 21V9"/></svg><span>図面ビュー</span>';
                     this.els.btnViewToggle.title = '背景地図を隠して図面のみ表示します';
+                    this.els.btnViewToggle.classList.remove('is-active');
                     mapEl.classList.remove('map-bg-grid');
                     if (this.state.activeTileLayer) this.map.addLayer(this.state.activeTileLayer);
                 } else {
-                    this.els.btnViewToggle.innerHTML = '🗺️ 地図ビュー';
+                    this.els.btnViewToggle.innerHTML = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21"/><line x1="9" x2="9" y1="3" y2="18"/><line x1="15" x2="15" y1="6" y2="21"/></svg><span>地図ビュー</span>';
                     this.els.btnViewToggle.title = '背景に地図を表示します';
+                    this.els.btnViewToggle.classList.add('is-active');
                     mapEl.classList.add('map-bg-grid');
                     this.map.eachLayer(layer => { if (layer instanceof L.TileLayer) this.map.removeLayer(layer); });
                 }
@@ -1354,10 +1384,10 @@ export class GNSSMappingApp {
 
                         // 四角い点線の枠
                         L.polyline([tl, tr, br, bl, tl], {
-                            color: '#3b82f6',
+                            color: '#1668dc',
                             weight: 1.5,
                             dashArray: '5, 5',
-                            opacity: 0.8,
+                            opacity: 0.85,
                             interactive: false
                         }).addTo(this.layers.customLines);
 
@@ -1370,7 +1400,7 @@ export class GNSSMappingApp {
 
                         // 枠からドングルへの線
                         L.polyline([topEdgeLatLng, topHandleLatLng], {
-                            color: '#3b82f6',
+                            color: '#1668dc',
                             weight: 2,
                             interactive: false
                         }).addTo(this.layers.customLines);
@@ -1378,7 +1408,7 @@ export class GNSSMappingApp {
                         // 回転ドングル
                         const handleIcon = L.divIcon({
                             className: 'custom-line-rotator',
-                            html: `<div class="rotation-handle" data-id="${lineData.id}" data-type="line" style="position:relative; left:0; top:0; width:12px; height:12px; background:#fff; border:2px solid #3b82f6; border-radius:50%; cursor:grab; margin:-6px 0 0 -6px; pointer-events:auto;"></div>`,
+                            html: `<div class="rotation-handle" data-id="${lineData.id}" data-type="line" style="position:relative; left:0; top:0; width:12px; height:12px; background:#fff; border:2px solid #1668dc; border-radius:50%; cursor:grab; margin:-6px 0 0 -6px; pointer-events:auto;"></div>`,
                             iconSize: [0, 0]
                         });
                         L.marker(topHandleLatLng, { icon: handleIcon, interactive: true, zIndexOffset: 1000 }).addTo(this.layers.customLines);
@@ -1439,7 +1469,7 @@ export class GNSSMappingApp {
                     let handleHtml = '';
                     let highlightStyle = 'outline: 2px dashed transparent;';
                     if (isSelected) {
-                        highlightStyle = 'outline: 2px dashed #3b82f6; outline-offset: 2px; background-color: rgba(59, 130, 246, 0.15); border-radius: 4px;';
+                        highlightStyle = 'outline: 2px dashed #1668dc; outline-offset: 2px; background-color: rgba(22, 104, 220, 0.14); border-radius: 4px;';
                         handleHtml = `
                             <div class="rotation-handle-wrapper" style="top: 0; left: 50%; transform: translateX(-50%);">
                                 <div class="rotation-line" style="bottom: 100%;"></div>

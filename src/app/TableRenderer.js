@@ -38,6 +38,16 @@ export class TableRenderer {
 
             renderTable() {
                 this.app.els.tableBody.innerHTML = '';
+                const badge = document.getElementById('pointCountBadge');
+                if (badge) badge.textContent = `${this.app.state.points.length}点`;
+
+                if (this.app.state.points.length === 0) {
+                    const tr = document.createElement('tr');
+                    tr.innerHTML = `<td colspan="4" class="empty-table-cell">測量データがありません<br>「貼付け」または地図クリックで追加できます</td>`;
+                    this.app.els.tableBody.appendChild(tr);
+                    return;
+                }
+
                 this.app.state.points.forEach((p, index) => {
                     const tr = document.createElement('tr');
                     tr.innerHTML = `
@@ -81,10 +91,22 @@ export class TableRenderer {
                 
                 this.app.els.areaResults.style.display = 'block';
                 let html = `
-                    <div class="flex-row gap-2" style="margin-bottom: 2px;">
-                        <div style="font-weight: bold; font-size: 0.75rem; color: #0f766e;">📐 区画ごとの面積</div>
-                        <button id="btnCopyArea" class="btn-navy btn-xs" title="面積結果をクリップボードにコピー" style="height: 20px; font-size: 0.65rem; padding: 0 6px;">📋 コピー</button>
+                    <div class="area-header">
+                        <div class="area-title">
+                            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/>
+                            </svg>
+                            <span>区画ごとの面積</span>
+                        </div>
+                        <button id="btnCopyArea" class="btn-soft-slate btn-xs" title="面積結果をクリップボードにコピー">
+                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                                <rect width="14" height="14" x="8" y="8" rx="2" ry="2"/>
+                                <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>
+                            </svg>
+                            <span>コピー</span>
+                        </button>
                     </div>
+                    <div class="area-list">
                 `;
                 let total = 0;
                 
@@ -94,18 +116,19 @@ export class TableRenderer {
                     let holeTxt = '';
                     if (a.holes.length > 0) {
                         const holeDetails = a.holes.map((h, j) => `除地${j + 1}: ${GeoUtils.m2ToHa(h.area).toFixed(4)}ha`).join(', ');
-                        holeTxt = `<span style="font-size:0.65rem; color:#ef4444; margin-left: 6px; font-weight: normal;">(内 ${holeDetails})</span>`;
+                        holeTxt = `<span class="area-hole-badge">内 ${holeDetails}</span>`;
                     }
                     html += `
-                        <div class="area-item" style="align-items: center;">
-                            <span style="white-space: nowrap;">区画 ${i+1}</span>
-                            <div style="text-align: right;"><strong>${ha.toFixed(4)} ha</strong>${holeTxt}</div>
+                        <div class="area-item">
+                            <span class="area-item-name">区画 ${i+1}</span>
+                            <div class="area-item-value"><strong>${ha.toFixed(4)} ha</strong>${holeTxt}</div>
                         </div>`;
                 });
                 
                 if (this.app.state.areas.length > 1) {
-                    html += `<div class="area-item" style="background:#e0f2fe; border-color:#bae6fd; color:#0369a1; margin-top:2px; align-items: center;"><span>合計</span><strong>${total.toFixed(4)} ha</strong></div>`;
+                    html += `<div class="area-item area-item-total"><span class="area-item-name">合計</span><div class="area-item-value"><strong>${total.toFixed(4)} ha</strong></div></div>`;
                 }
+                html += `</div>`;
                 this.app.els.areaResults.innerHTML = html;
 
                 document.getElementById('btnCopyArea').addEventListener('click', () => this.app.copyAreaToClipboard());

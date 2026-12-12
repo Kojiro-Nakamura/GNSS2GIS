@@ -13,7 +13,7 @@ export default defineConfig({
         name: 'GNSS2GIS',
         short_name: 'GNSS2GIS',
         description: '測量データからGIS/CADデータを作成するアプリ',
-        theme_color: '#355E8B',
+        theme_color: '#0f172a',
         icons: [
           {
             src: 'favicon.jpg',

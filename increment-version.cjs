@@ -28,8 +28,8 @@ fs.writeFileSync('package.json', JSON.stringify(pkg, null, 2));
 // index.html title
 let indexHtml = fs.readFileSync('index.html', 'utf8');
 indexHtml = indexHtml.replace(/<title>[\s\S]*?<\/title>/, `<title>GNSStoGIS v${newVersion}</title>`);
-// index.html h1
-indexHtml = indexHtml.replace(/<h1>🌍 GNSStoGIS[\s\S]*?<\/h1>/, `<h1>🌍 GNSStoGIS v${newVersion}</h1>`);
+// index.html version badge
+indexHtml = indexHtml.replace(/<span id="appVersion" class="version-badge">v[\s\S]*?<\/span>/, `<span id="appVersion" class="version-badge">v${newVersion}</span>`);
 fs.writeFileSync('index.html', indexHtml);
 
 console.log(`Version incremented to v${newVersion}`);

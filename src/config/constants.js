@@ -8,10 +8,10 @@ export const APP_CONFIG = {
                 ATTRIBUTION: '国土地理院'
             },
             COLORS: {
-                polyFill: '#6366f1', polyBorder: '#4f46e5',
-                line: '#0ea5e9', lineHover: '#ef4444', rubberBand: '#f59e0b',
+                polyFill: '#2563eb', polyBorder: '#1d4ed8',
+                line: '#0284c7', lineHover: '#ef4444', rubberBand: '#f59e0b',
                 pointFill: '#ffffff', pointHoverFill: '#fef3c7', pointSelected: '#f59e0b',
-                pointBorder: '#4f46e5', pointBorderSelected: '#d97706'
+                pointBorder: '#1d4ed8', pointBorderSelected: '#d97706'
             },
             MODES: { SELECT: 'SELECT', ADD: 'ADD', LINE: 'LINE', DRAW_LINE: 'DRAW_LINE', ADD_TEXT: 'ADD_TEXT' },
             DEFAULT_ATTRIBUTES: [
