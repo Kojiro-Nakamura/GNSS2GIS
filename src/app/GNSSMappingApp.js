@@ -5,15 +5,28 @@ import { PolygonDetector } from '../utils/PolygonDetector.js';
 import { TableRenderer } from './TableRenderer.js';
 import { ExportService } from './ExportService.js';
 import { StateHistoryManager } from './StateHistoryManager.js';
+import {
+    escapeHtml,
+    isValidLatLng,
+    LIMITS,
+    safeLocalStorageGet,
+    safeLocalStorageSet,
+    sanitizeDashArray,
+    sanitizeFilename,
+    sanitizeHexColor,
+    sanitizeNumber,
+    sanitizeString,
+    sanitizeTsvCell
+} from '../utils/SecurityUtils.js';
 
 export class GNSSMappingApp {
             constructor() {
                 // 前回設定値をロード
-                this.defaultLineWeight = parseInt(localStorage.getItem('defaultLineWeight')) || 2;
-                this.defaultLineColor = localStorage.getItem('defaultLineColor') || '#333333';
-                this.defaultLineStyle = localStorage.getItem('defaultLineStyle') || '';
-                this.defaultTextFontSize = parseInt(localStorage.getItem('defaultTextFontSize')) || 16;
-                this.defaultTextColor = localStorage.getItem('defaultTextColor') || '#000000';
+                this.defaultLineWeight = sanitizeNumber(safeLocalStorageGet('defaultLineWeight'), { min: 1, max: 20, fallback: 2 });
+                this.defaultLineColor = sanitizeHexColor(safeLocalStorageGet('defaultLineColor'), '#333333');
+                this.defaultLineStyle = sanitizeDashArray(safeLocalStorageGet('defaultLineStyle'));
+                this.defaultTextFontSize = sanitizeNumber(safeLocalStorageGet('defaultTextFontSize'), { min: 10, max: 100, fallback: 16 });
+                this.defaultTextColor = sanitizeHexColor(safeLocalStorageGet('defaultTextColor'), '#000000');
 
                 this.tableRenderer = new TableRenderer(this);
                 this.exportService = new ExportService(this);
@@ -132,19 +145,28 @@ export class GNSSMappingApp {
                 const customRenderer = L.canvas({ tolerance: 15 });
                 
                 let initialCenter = APP_CONFIG.MAP.DEFAULT_CENTER;
-                const saved = localStorage.getItem(APP_CONFIG.STORAGE_KEY);
+                const saved = safeLocalStorageGet(APP_CONFIG.STORAGE_KEY);
                 if (saved) {
                     try {
                         const data = JSON.parse(saved);
-                        if (data.points && data.points.length > 0) {
+                        if (data && Array.isArray(data.points) && data.points.length > 0) {
                             let minLat = Infinity, maxLat = -Infinity, minLng = Infinity, maxLng = -Infinity;
+                            let validCount = 0;
                             data.points.forEach(p => {
+                                if (!p || !isValidLatLng(p.lat, p.lng)) return;
+                                validCount++;
                                 if (p.lat < minLat) minLat = p.lat;
                                 if (p.lat > maxLat) maxLat = p.lat;
                                 if (p.lng < minLng) minLng = p.lng;
                                 if (p.lng > maxLng) maxLng = p.lng;
                             });
-                            initialCenter = [(minLat + maxLat) / 2, (minLng + maxLng) / 2];
+                            if (validCount > 0) {
+                                const cLat = (minLat + maxLat) / 2;
+                                const cLng = (minLng + maxLng) / 2;
+                                if (isValidLatLng(cLat, cLng)) {
+                                    initialCenter = [cLat, cLng];
+                                }
+                            }
                         }
                     } catch (e) {}
                 }
@@ -516,7 +538,7 @@ export class GNSSMappingApp {
                 this.els.btnLocation.addEventListener('click', () => this.moveToCurrentLocation());
                 this.els.btnFitBounds.addEventListener('click', () => this.fitBoundsToPoints());
                 this.els.labelDisplaySelect.addEventListener('change', (e) => { this.state.labelDisplay = e.target.value; this.updateMapDrawings(); });
-                this.els.btnSurvey.addEventListener('click', () => window.open('https://docs.google.com/forms/d/e/1FAIpQLSdInwIRMNnxbnaV5ropZq4IrxQyvNKdZdBasoVlKk8HJnHWRA/viewform?usp=publish-editor', '_blank'));
+                this.els.btnSurvey.addEventListener('click', () => window.open('https://docs.google.com/forms/d/e/1FAIpQLSdInwIRMNnxbnaV5ropZq4IrxQyvNKdZdBasoVlKk8HJnHWRA/viewform?usp=publish-editor', '_blank', 'noopener,noreferrer'));
                 this.els.btnDemoData.addEventListener('click', () => this.showConfirm('現在のデータが上書きされます。デモデータを読み込みますか？', () => this.addDemoData()));
             }
 
@@ -590,30 +612,30 @@ export class GNSSMappingApp {
             _setupEditPanelEvents() {
                 this.els.editTextInput.addEventListener('input', (e) => {
                     const item = this.getSelectedItemData();
-                    if(item) { item.text = e.target.value; this._updateCustomItemsDrawings(); }
+                    if(item) { item.text = sanitizeString(e.target.value, LIMITS.MAX_TEXT_LEN); this._updateCustomItemsDrawings(); }
                 });
                 this.els.editFontSize.addEventListener('input', (e) => {
                     const item = this.getSelectedItemData();
                     if(item) { 
-                        item.fontSize = parseInt(e.target.value); 
+                        item.fontSize = sanitizeNumber(e.target.value, { min: 10, max: 100, fallback: 16 }); 
                         this.els.editFontSizeVal.textContent = item.fontSize; 
                         this.defaultTextFontSize = item.fontSize;
-                        localStorage.setItem('defaultTextFontSize', item.fontSize);
+                        safeLocalStorageSet('defaultTextFontSize', String(item.fontSize));
                         this._updateCustomItemsDrawings(); 
                     }
                 });
                 this.els.editTextColor.addEventListener('input', (e) => {
                     const item = this.getSelectedItemData();
                     if(item) { 
-                        item.color = e.target.value; 
+                        item.color = sanitizeHexColor(e.target.value, '#000000'); 
                         this.defaultTextColor = item.color;
-                        localStorage.setItem('defaultTextColor', item.color);
+                        safeLocalStorageSet('defaultTextColor', item.color);
                         this._updateCustomItemsDrawings(); 
                     }
                 });
                 this.els.editTextRotation.addEventListener('input', (e) => {
                     const item = this.getSelectedItemData();
-                    if(item) { item.rotation = parseInt(e.target.value); this.els.editTextRotationVal.textContent = item.rotation; this._updateCustomItemsDrawings(); }
+                    if(item) { item.rotation = sanitizeNumber(e.target.value, { min: 0, max: 360, fallback: 0 }); this.els.editTextRotationVal.textContent = item.rotation; this._updateCustomItemsDrawings(); }
                 });
 
                 [this.els.editTextInput, this.els.editFontSize, this.els.editTextColor, this.els.editTextRotation].forEach(el => {
@@ -623,28 +645,28 @@ export class GNSSMappingApp {
                 this.els.editLineWeight.addEventListener('input', (e) => {
                     const item = this.getSelectedItemData();
                     if(item) { 
-                        item.weight = parseInt(e.target.value); 
+                        item.weight = sanitizeNumber(e.target.value, { min: 1, max: 20, fallback: 2 }); 
                         this.els.editLineWeightVal.textContent = item.weight; 
                         this.defaultLineWeight = item.weight;
-                        localStorage.setItem('defaultLineWeight', item.weight);
+                        safeLocalStorageSet('defaultLineWeight', String(item.weight));
                         this._updateCustomItemsDrawings(); 
                     }
                 });
                 this.els.editLineColor.addEventListener('input', (e) => {
                     const item = this.getSelectedItemData();
                     if(item) { 
-                        item.color = e.target.value; 
+                        item.color = sanitizeHexColor(e.target.value, '#333333'); 
                         this.defaultLineColor = item.color;
-                        localStorage.setItem('defaultLineColor', item.color);
+                        safeLocalStorageSet('defaultLineColor', item.color);
                         this._updateCustomItemsDrawings(); 
                     }
                 });
                 this.els.editLineStyle.addEventListener('change', (e) => {
                     const item = this.getSelectedItemData();
                     if(item) { 
-                        item.dashArray = e.target.value; 
+                        item.dashArray = sanitizeDashArray(e.target.value); 
                         this.defaultLineStyle = item.dashArray;
-                        localStorage.setItem('defaultLineStyle', item.dashArray);
+                        safeLocalStorageSet('defaultLineStyle', item.dashArray);
                         this._updateCustomItemsDrawings(); 
                         this.saveState(); 
                     }
@@ -686,7 +708,7 @@ export class GNSSMappingApp {
                             });
                             this.rotatingLineCenter = { lat: (minLat + maxLat) / 2, lng: (minLng + maxLng) / 2 };
                         }
-                        const angle = parseInt(e.target.value);
+                        const angle = sanitizeNumber(e.target.value, { min: 0, max: 360, fallback: 0 });
                         item.rotation = angle;
                         this.els.editLineRotationVal.textContent = angle;
                         item.latlngs = item.baseLatLngs.map(ll => {
@@ -859,6 +881,16 @@ export class GNSSMappingApp {
             }
 
             _copyTextToClipboard(text, successMsg) {
+                if (navigator.clipboard && window.isSecureContext) {
+                    navigator.clipboard.writeText(text)
+                        .then(() => this.showToast(successMsg))
+                        .catch(() => this._legacyCopyTextToClipboard(text, successMsg));
+                    return;
+                }
+                this._legacyCopyTextToClipboard(text, successMsg);
+            }
+
+            _legacyCopyTextToClipboard(text, successMsg) {
                 const textArea = document.createElement("textarea");
                 textArea.value = text;
                 Object.assign(textArea.style, { position: 'fixed', left: '-9999px' });
@@ -1284,7 +1316,7 @@ export class GNSSMappingApp {
                     }
 
                     if (showLabel) {
-                        const icon = L.divIcon({ className: 'map-label', html: p.name, iconSize: null, iconAnchor: [-8, 8] });
+                        const icon = L.divIcon({ className: 'map-label', html: escapeHtml(p.name), iconSize: null, iconAnchor: [-8, 8] });
                         L.marker([p.lat, p.lng], { icon, interactive: false }).addTo(this.layers.points);
                     }
 
@@ -1349,8 +1381,10 @@ export class GNSSMappingApp {
 
             _drawCustomItems() {
                 this.state.customLines.forEach(lineData => {
-                    const weight = lineData.weight || 2;
-                    const color = lineData.color || '#333333';
+                    const weight = sanitizeNumber(lineData.weight, { min: 1, max: 20, fallback: 2 });
+                    const color = sanitizeHexColor(lineData.color, '#333333');
+                    const dashArray = sanitizeDashArray(lineData.dashArray);
+                    const safeLineId = escapeHtml(lineData.id);
                     const isSelected = this.state.selectedItem && this.state.selectedItem.type === 'line' && this.state.selectedItem.id === lineData.id;
 
                     // 白フチを追加
@@ -1359,7 +1393,7 @@ export class GNSSMappingApp {
                     const line = L.polyline(lineData.latlngs, { 
                         color: color, 
                         weight: weight,
-                        dashArray: lineData.dashArray || null
+                        dashArray: dashArray || null
                     }).addTo(this.layers.customLines);
                     
                     if (isSelected) {
@@ -1375,7 +1409,7 @@ export class GNSSMappingApp {
                         });
                         const centerLat = (minLat + maxLat) / 2;
                         const centerLng = (minLng + maxLng) / 2;
-                        const rot = lineData.rotation || 0;
+                        const rot = sanitizeNumber(lineData.rotation, { min: -360, max: 360, fallback: 0 });
 
                         const tl = GeoUtils.rotatePoint(maxLat, minLng, centerLat, centerLng, rot);
                         const tr = GeoUtils.rotatePoint(maxLat, maxLng, centerLat, centerLng, rot);
@@ -1408,7 +1442,7 @@ export class GNSSMappingApp {
                         // 回転ドングル
                         const handleIcon = L.divIcon({
                             className: 'custom-line-rotator',
-                            html: `<div class="rotation-handle" data-id="${lineData.id}" data-type="line" style="position:relative; left:0; top:0; width:12px; height:12px; background:#fff; border:2px solid #1668dc; border-radius:50%; cursor:grab; margin:-6px 0 0 -6px; pointer-events:auto;"></div>`,
+                            html: `<div class="rotation-handle" data-id="${safeLineId}" data-type="line" style="position:relative; left:0; top:0; width:12px; height:12px; background:#fff; border:2px solid #1668dc; border-radius:50%; cursor:grab; margin:-6px 0 0 -6px; pointer-events:auto;"></div>`,
                             iconSize: [0, 0]
                         });
                         L.marker(topHandleLatLng, { icon: handleIcon, interactive: true, zIndexOffset: 1000 }).addTo(this.layers.customLines);
@@ -1423,7 +1457,7 @@ export class GNSSMappingApp {
                         corners.forEach(c => {
                             const scaleIcon = L.divIcon({
                                 className: 'custom-line-scaler',
-                                html: `<div class="scale-handle" data-id="${lineData.id}" data-corner="${c.id}" style="width:8px; height:8px; background:#fff; border:1px solid #000; margin:-4px 0 0 -4px; cursor:crosshair; pointer-events:auto;"></div>`,
+                                html: `<div class="scale-handle" data-id="${safeLineId}" data-corner="${c.id}" style="width:8px; height:8px; background:#fff; border:1px solid #000; margin:-4px 0 0 -4px; cursor:crosshair; pointer-events:auto;"></div>`,
                                 iconSize: [0, 0]
                             });
                             L.marker(c.pos, { icon: scaleIcon, interactive: true, zIndexOffset: 1000 }).addTo(this.layers.customLines);
@@ -1461,9 +1495,11 @@ export class GNSSMappingApp {
                 });
 
                 this.state.customTexts.forEach(textData => {
-                    const fontSize = textData.fontSize || 16;
-                    const color = textData.color || '#000000';
-                    const rotation = textData.rotation || 0;
+                    const fontSize = sanitizeNumber(textData.fontSize, { min: 6, max: 200, fallback: 16 });
+                    const color = sanitizeHexColor(textData.color, '#000000');
+                    const rotation = sanitizeNumber(textData.rotation, { min: -360, max: 360, fallback: 0 });
+                    const safeTextId = escapeHtml(textData.id);
+                    const safeTextHtml = escapeHtml(String(textData.text ?? '')).replace(/\r?\n/g, '<br>');
                     const isSelected = this.state.selectedItem && this.state.selectedItem.type === 'text' && this.state.selectedItem.id === textData.id;
 
                     let handleHtml = '';
@@ -1473,7 +1509,7 @@ export class GNSSMappingApp {
                         handleHtml = `
                             <div class="rotation-handle-wrapper" style="top: 0; left: 50%; transform: translateX(-50%);">
                                 <div class="rotation-line" style="bottom: 100%;"></div>
-                                <div class="rotation-handle" data-id="${textData.id}" data-type="text" style="bottom: calc(100% + 20px);"></div>
+                                <div class="rotation-handle" data-id="${safeTextId}" data-type="text" style="bottom: calc(100% + 20px);"></div>
                             </div>
                         `;
                     }
@@ -1482,7 +1518,7 @@ export class GNSSMappingApp {
                         <div style="position:absolute; left:0; top:0; transform: translate(-50%, -50%) rotate(${rotation}deg); white-space: nowrap; width: max-content; pointer-events: none;">
                             <div style="position:relative; font-size: ${fontSize}px; color: ${color}; padding: 2px 4px; transition: outline-color 0.2s; ${highlightStyle} pointer-events: auto;">
                                 ${handleHtml}
-                                ${textData.text.replace(/\n/g, '<br>')}
+                                ${safeTextHtml}
                             </div>
                         </div>
                     `;
@@ -1561,27 +1597,30 @@ export class GNSSMappingApp {
                 if (owner) filename += owner + '_';
                 if (biko) filename += biko;
                 
-                return filename.replace(/_+$/, '') || 'GNSStoGIS_Export';
+                return sanitizeFilename(filename.replace(/_+$/, '') || 'GNSStoGIS_Export', 'GNSStoGIS_Export');
             }
 
             applyAttrPasteModal() {
                 const text = this.els.attrPasteArea.value;
                 if (!text.trim()) return this.showToast('データが入力されていません。');
                 
-                const lines = text.split(/\r?\n/).filter(line => line.trim());
+                const lines = text.split(/\r?\n/).filter(line => line.trim()).slice(0, LIMITS.MAX_ATTRIBUTES);
                 const isSingleCol = lines.every(line => line.split(/\t|,/).length === 1);
                 
                 if (isSingleCol) {
                     lines.forEach((line, i) => {
                         if (i < this.state.attributes.length) {
-                            this.state.attributes[i].value = line.trim();
+                            this.state.attributes[i].value = sanitizeString(line.trim(), LIMITS.MAX_ATTR_LEN, { singleLine: true });
                         }
                     });
                 } else {
                     this.state.attributes = [];
                     lines.forEach(line => {
                         const parts = line.split(/\t|,/).map(s => s.trim());
-                        this.state.attributes.push({ name: parts[0] || '', value: parts[1] || '' });
+                        this.state.attributes.push({
+                            name: sanitizeString(parts[0] || '', LIMITS.MAX_ATTR_LEN, { singleLine: true }),
+                            value: sanitizeString(parts[1] || '', LIMITS.MAX_ATTR_LEN, { singleLine: true })
+                        });
                     });
                 }
                 
@@ -1594,7 +1633,7 @@ export class GNSSMappingApp {
                 if (this.state.attributes.length === 0) return this.showToast('コピーするデータがありません。');
                 let text = "";
                 this.state.attributes.forEach(a => {
-                    text += `${a.name}\t${a.value}\n`;
+                    text += `${sanitizeTsvCell(a.name)}\t${sanitizeTsvCell(a.value)}\n`;
                 });
                 this._copyTextToClipboard(text.trimEnd(), '属性データをクリップボードにコピーしました。');
             }
@@ -1603,31 +1642,37 @@ export class GNSSMappingApp {
                 const text = this.els.surveyPasteArea.value;
                 if (!text.trim()) return this.showToast('データが入力されていません。');
                 
+                const remaining = LIMITS.MAX_POINTS - this.state.points.length;
+                if (remaining <= 0) {
+                    return this.showToast(`測点は最大${LIMITS.MAX_POINTS}点までです。`);
+                }
+
                 const lines = text.split(/\r?\n/).filter(line => line.trim());
                 let addedCount = 0;
                 const newPointIds = [];
                 
-                lines.forEach(line => {
+                for (const line of lines) {
+                    if (addedCount >= remaining) break;
                     const parts = line.split(/\t|,/).map(s => s.trim());
                     if (parts.length >= 2) {
                         let name, lat, lng;
                         if (parts.length === 2) {
-                            lat = parseFloat(parts[0]);
-                            lng = parseFloat(parts[1]);
+                            lat = Number(parts[0]);
+                            lng = Number(parts[1]);
                             name = `${this.pointIdCounter}`;
                         } else {
-                            name = parts[0];
-                            lat = parseFloat(parts[1]);
-                            lng = parseFloat(parts[2]);
+                            name = sanitizeString(parts[0], LIMITS.MAX_NAME_LEN, { singleLine: true });
+                            lat = Number(parts[1]);
+                            lng = Number(parts[2]);
                         }
-                        if (!isNaN(lat) && !isNaN(lng)) {
+                        if (isValidLatLng(lat, lng)) {
                             const id = 'p' + this.pointIdCounter++;
                             this.state.points.push({ id, name, lat, lng });
                             newPointIds.push(id);
                             addedCount++;
                         }
                     }
-                });
+                }
                 
                 if (addedCount > 0) {
                     let msg = `${addedCount}件の測点データを追加しました。`;
@@ -1657,7 +1702,7 @@ export class GNSSMappingApp {
                 if (this.state.points.length === 0) return this.showToast('コピーするデータがありません。');
                 let text = "測点名\t緯度\t経度\n";
                 this.state.points.forEach(p => {
-                    text += `${p.name}\t${p.lat.toFixed(8)}\t${p.lng.toFixed(8)}\n`;
+                    text += `${sanitizeTsvCell(p.name)}\t${p.lat.toFixed(8)}\t${p.lng.toFixed(8)}\n`;
                 });
                 this._copyTextToClipboard(text, '測量データをクリップボードにコピーしました。');
             }
@@ -1670,7 +1715,10 @@ export class GNSSMappingApp {
 
 
             executeSaveJson() { this.exportService.executeSaveJson(); }
+            getAllFilesFromDataTransfer(dataTransfer) { return this.exportService.getAllFilesFromDataTransfer(dataTransfer); }
             traverseFileTree(item, files) { return this.exportService.traverseFileTree(item, files); }
+            loadJsonFromFile(event) { return this.exportService.loadJsonFromFile(event); }
+            handleFiles(files) { return this.exportService.handleFiles(files); }
             showLoadPreviewModal() { this.exportService.showLoadPreviewModal(); }
             selectPreviewFile(index) { this.exportService.selectPreviewFile(index); }
             generatePreviewSVG(points, edges, areas, data = null) { return this.exportService.generatePreviewSVG(points, edges, areas, data); }

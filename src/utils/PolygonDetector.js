@@ -26,25 +26,38 @@ export class PolygonDetector {
 
             _buildAdjacencyList(nodes) {
                 const adj = new Map();
+                const seenEdges = new Set();
                 const addEdge = (u, v) => {
                     if (!adj.has(u)) adj.set(u, []);
                     const nU = nodes.get(u), nV = nodes.get(v);
                     if (nU && nV) adj.get(u).push({ id: v, angle: Math.atan2(nV.y - nU.y, nV.x - nU.x) });
                 };
-                this.edges.forEach(e => { addEdge(e.from, e.to); addEdge(e.to, e.from); });
+                this.edges.forEach(e => {
+                    if (e.from === e.to) return;
+                    const key = e.from < e.to ? `${e.from}|${e.to}` : `${e.to}|${e.from}`;
+                    if (seenEdges.has(key)) return;
+                    seenEdges.add(key);
+                    addEdge(e.from, e.to);
+                    addEdge(e.to, e.from);
+                });
                 for (let [, neighbors] of adj) neighbors.sort((a, b) => a.angle - b.angle);
                 return adj;
             }
 
             _findFaces(nodes, adj, p0, lonDegPerMeter) {
                 const visitedHalfEdges = new Set(), allFaces = [];
-                this.edges.forEach(edge => {
-                    [{from: edge.from, to: edge.to}, {from: edge.to, to: edge.from}].forEach(he => {
-                        if (visitedHalfEdges.has(`${he.from}|${he.to}`)) return;
+                const maxSteps = Math.min(this.edges.length * 2, 10000);
+                const maxFaces = 5000;
+                for (const edge of this.edges) {
+                    if (allFaces.length >= maxFaces) break;
+                    if (edge.from === edge.to) continue;
+                    const halfEdges = [{from: edge.from, to: edge.to}, {from: edge.to, to: edge.from}];
+                    for (const he of halfEdges) {
+                        if (allFaces.length >= maxFaces) break;
+                        if (visitedHalfEdges.has(`${he.from}|${he.to}`)) continue;
                         
                         const currentFace = [];
                         let currU = he.from, currV = he.to, isClosed = false, steps = 0;
-                        const maxSteps = this.edges.length * 2;
 
                         while (!visitedHalfEdges.has(`${currU}|${currV}`) && steps < maxSteps) {
                             visitedHalfEdges.add(`${currU}|${currV}`);
@@ -62,14 +75,17 @@ export class PolygonDetector {
                             const faceData = this._calculateFaceProperties(currentFace, nodes, p0, lonDegPerMeter);
                             if (faceData) allFaces.push(faceData);
                         }
-                    });
-                });
+                    }
+                }
                 return allFaces;
             }
 
             _calculateFaceProperties(currentFace, nodes, p0, lonDegPerMeter) {
                 let signedArea = 0, cx = 0, cy = 0;
                 const pts = currentFace.map(id => nodes.get(id)), coords = [];
+                if (pts.some(p => !p || !Number.isFinite(p.x) || !Number.isFinite(p.y))) {
+                    return null;
+                }
                 for (let i = 0; i < pts.length; i++) {
                     const p1 = pts[i], p2 = pts[(i + 1) % pts.length];
                     const a = (p1.x * p2.y - p2.x * p1.y);
@@ -77,8 +93,9 @@ export class PolygonDetector {
                     coords.push([p1.lat, p1.lng]);
                 }
                 signedArea /= 2;
-                if (signedArea > 1) { 
+                if (Number.isFinite(signedArea) && signedArea > 1) { 
                     cx /= (6 * signedArea); cy /= (6 * signedArea);
+                    if (!Number.isFinite(cx) || !Number.isFinite(cy)) return null;
                     return { 
                         path: currentFace, area: signedArea, coords: coords,
                         center: { lat: p0.lat + cy * GeoUtils.LAT_DEG_PER_METER, lng: p0.lng + cx * lonDegPerMeter }

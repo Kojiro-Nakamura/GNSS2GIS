@@ -1,6 +1,9 @@
 export class GeoUtils {
             static LAT_DEG_PER_METER = 1 / 111111;
-            static getLonDegPerMeter(lat) { return this.LAT_DEG_PER_METER / Math.cos(lat * Math.PI / 180); }
+            static getLonDegPerMeter(lat) {
+                const cosLat = Math.max(Math.abs(Math.cos(lat * Math.PI / 180)), 1e-6);
+                return this.LAT_DEG_PER_METER / cosLat;
+            }
 
             // m2からhaに変換し、小数第5位を四捨五入して数値を返す
             static m2ToHa(sqMeters) {
